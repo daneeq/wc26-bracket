@@ -1,0 +1,54 @@
+name: Refresh & deploy bracket
+
+# Re-runs the prediction pipeline and publishes the result to GitHub Pages.
+# - on a schedule (every 30 min — catches Opta's post-match re-runs)
+# - or manually via the "Run workflow" button (workflow_dispatch)
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+# least-privilege perms needed to deploy Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# never run two deploys at once
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The pipeline is pure stdlib — no pip install needed.
+      # bracket_map.json is committed (static FIFA Annex C), so we skip
+      # build_bracket_map.py here and just refresh the live numbers.
+      - name: Build the bracket
+        run: |
+          python3 fetch_data.py
+          python3 compute_opponents.py 100000
+          python3 engine.py 8000 25
+          python3 build_view.py
+
+      - name: Stage site
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
